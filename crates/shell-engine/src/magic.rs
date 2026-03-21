@@ -142,29 +142,25 @@ Auto-resolve:
 Python API — State & Entities:
   state(id)            Get entity state as EntityState dataclass
   states([domain])     List all states (optionally by domain)
-  entities(id)         Get entity registry entry (integration, device, platform)
-  devices([query])     List/search devices
 
 Python API — History & Diagnostics:
   history(id, [hours]) Get entity history (default 6h)
   statistics(id, [hours], [period])  Get long-term statistics
   events(id, [hours])  Get calendar events (default 14 days forward)
-  logbook([id], [hours])  Get logbook entries
-  traces([automation_id]) Get automation traces (all or specific)
-  error_log()          Fetch the HA error log
-  check_config()       Validate HA configuration
+  get_logbook([id], [hours])  Get logbook entries
+  get_trace(automation_id) Get automation trace (specific automation)
+  list_traces()        List all automation traces
 
 Python API — Rooms & Services:
-  room(name)           Get all entities in an area/room
-  rooms()              List all areas/rooms
-  services([domain])   List available services
+  get_area_entities(area_id)  Get all entities in an area/room
+  get_areas()          List all areas/rooms
+  get_services([domain])      List available services
   call_service(d,s,{}) Call a HA service (requires confirmation)
 
 Python API — Utilities:
   show(value)          Pretty-print a value
-  now()                Get current date/time
+  get_datetime()       Get current date/time
   ago(spec)            Relative time (e.g. ago("6h"), ago("2d"))
-  template(tpl)        Render a Jinja2 template
 
 Python API — Charts (ECharts):
   plot_line(labels, values, [title])  Line chart

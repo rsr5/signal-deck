@@ -154,8 +154,6 @@ All functions are top-level — no imports needed.
 |----------|-------------|
 | `state(id)` | Entity state as `EntityState` dataclass |
 | `states([domain])` | List states, optionally by domain |
-| `entities(id)` | Entity registry entry (integration, device, platform) |
-| `devices([query])` | List or search devices |
 
 ### History & Diagnostics
 
@@ -164,18 +162,17 @@ All functions are top-level — no imports needed.
 | `history(id, [hours])` | Entity history (default 6h) |
 | `statistics(id, [hours], [period])` | Long-term statistics |
 | `events(id, [hours])` | Calendar events (default 14 days forward) |
-| `logbook([id], [hours])` | Logbook entries |
-| `traces([automation_id])` | Automation/script traces |
-| `error_log()` | HA error log |
-| `check_config()` | Validate HA configuration |
+| `get_logbook([id], [hours])` | Logbook entries |
+| `list_traces()` | Automation/script traces |
+| `get_trace(automation_id)` | Single automation trace |
 
 ### Rooms & Services
 
 | Function | Description |
 |----------|-------------|
-| `room(name)` | All entities in an area/room |
-| `rooms()` | List all areas/rooms |
-| `services([domain])` | List available services |
+| `get_area_entities(area_id)` | All entities in an area/room |
+| `get_areas()` | List all areas/rooms |
+| `get_services([domain])` | List available services |
 | `call_service(d, s, {})` | Call a HA service (requires confirmation) |
 
 ### Utilities
@@ -183,9 +180,8 @@ All functions are top-level — no imports needed.
 | Function | Description |
 |----------|-------------|
 | `show(value)` | Pretty-print any value |
-| `now()` | Current date/time |
+| `get_datetime()` | Current date/time |
 | `ago(spec)` | Relative time — `ago("6h")`, `ago("2d")` |
-| `template(tpl)` | Render a Jinja2 template |
 
 ### Charts (ECharts)
 

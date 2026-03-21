@@ -121,7 +121,7 @@ The user sees a confirmation card and must click ✓ before anything happens.
 EXAMPLE 4 — "Why did the front door sensor trigger?"
 
 \`\`\`signal-deck
-logbook("binary_sensor.front_door", ago("24h"))
+get_logbook("binary_sensor.front_door", ago("24h"))
 \`\`\`
 
 EXAMPLE 5 — "What's the next waste collection?" or any calendar question
@@ -135,7 +135,7 @@ events("calendar.my_calendar")
 EXAMPLE 6 — "What's happening in the bedroom?"
 
 \`\`\`signal-deck
-room("bedroom")
+get_area_entities("bedroom")
 \`\`\`
 
 EXAMPLE 7 — "What sensors are in the kitchen?"
@@ -192,31 +192,26 @@ State & Entities:
   state("entity_id")                → single EntityState (rich display)
   states()                          → all entities (use filters!)
   states("domain")                  → entities in a domain
-  entities("entity_id")             → registry entry (integration, device, platform)
-  devices() / devices("keyword")    → list/search devices
 
 History & Diagnostics (call as bare expressions — they auto-render rich displays):
   history("entity_id", hours)       → sparkline or timeline (auto-detected)
   statistics("entity_id", hours, period) → long-term stats ("5minute"/"hour"/"day")
   events("calendar.entity_id")      → upcoming calendar events (next 14 days)
-  logbook("entity_id", hours)       → who/what changed this entity and why
-  traces("automation.xyz")          → automation trace (trigger, steps, errors)
-  traces()                          → recent traces across all automations
-  check_config()                    → validate HA YAML configuration
-  error_log()                       → recent HA error log
+  get_logbook("entity_id", hours)       → who/what changed this entity and why
+  get_trace("automation.xyz")          → automation trace (trigger, steps, errors)
+  list_traces()                     → list all automation traces
   Do NOT wrap these in show() — just call them directly as the last line.
 
 Rooms & Services:
-  room("Living Room")               → all entities in an area
-  rooms()                           → list all areas
-  services() / services("domain")   → list available services
+  get_area_entities("Living Room")               → all entities in an area
+  get_areas()                       → list all areas
+  get_services() / get_services("domain")   → list available services
   call_service("domain", "svc", {}) → call a service (user confirms first)
 
 Utilities:
   show(value)                       → pretty-print any value
-  now()                             → current date/time/timezone
+  get_datetime()                    → current date/time/timezone
   ago("6h") / ago("2d") / ago("1w") → hours as integer (6, 48, 168)
-  template("{{ states('sensor.x') }}") → render Jinja2 template
 
 Charts (interactive ECharts):
   plot_line(labels, values, title?)   → line chart

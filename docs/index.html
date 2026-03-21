@@ -565,9 +565,9 @@ events("calendar.work", "7d")
         <table>
           <thead><tr><th>Function</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>rooms()</code></td><td>List all rooms/areas and their entity counts.</td></tr>
-            <tr><td><code>room(name)</code></td><td>List all entities in a room.</td></tr>
-            <tr><td><code>services(domain)</code></td><td>List available services. <code>services("light")</code></td></tr>
+            <tr><td><code>get_areas()</code></td><td>List all rooms/areas and their entity counts.</td></tr>
+            <tr><td><code>get_area_entities(name)</code></td><td>List all entities in a room.</td></tr>
+            <tr><td><code>get_services(domain)</code></td><td>List available services. <code>get_services("light")</code></td></tr>
           </tbody>
         </table>
 
@@ -576,7 +576,7 @@ events("calendar.work", "7d")
           <thead><tr><th>Function</th><th>Description</th></tr></thead>
           <tbody>
             <tr><td><code>ago(period)</code></td><td>Convert period string to datetime. <code>ago("6h")</code></td></tr>
-            <tr><td><code>now()</code></td><td>Current datetime.</td></tr>
+            <tr><td><code>get_datetime()</code></td><td>Current datetime.</td></tr>
             <tr><td><code>count(domain)</code></td><td>Count entities in a domain.</td></tr>
             <tr><td><code>domains()</code></td><td>List all entity domains.</td></tr>
             <tr><td><code>find(pattern)</code></td><td>Fuzzy search entities by name/ID.</td></tr>
