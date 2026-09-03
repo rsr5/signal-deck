@@ -4,6 +4,7 @@
  */
 
 import type { HomeAssistant, HassEntity, RenderSpec } from '../types/index.js';
+import type { SemanticStore } from './semantic-store.js';
 
 export interface HostCallResult {
   data: string; // JSON string to pass back to Rust
@@ -12,17 +13,22 @@ export interface HostCallResult {
 /**
  * Fulfill a host call request from the engine.
  * Routes the method to the appropriate HA API call.
+ *
+ * @param store - optional SemanticStore for annotation read/write.
+ *   When provided, entity results are enriched with annotations
+ *   and annotation CRUD methods are available.
  */
 export async function fulfillHostCall(
   hass: HomeAssistant,
   method: string,
   params: Record<string, unknown>,
+  store?: SemanticStore,
 ): Promise<HostCallResult> {
   switch (method) {
     case 'get_states':
-      return getStates(hass, params);
+      return getStates(hass, params, store);
     case 'get_state':
-      return getState(hass, params);
+      return getState(hass, params, store);
     case 'find_entities':
       return findEntities(hass, params);
     case 'get_history':
@@ -61,15 +67,33 @@ export async function fulfillHostCall(
       return callService(hass, params);
     case 'get_events':
       return getCalendarEvents(hass, params);
+
+    // Semantic layer — annotation CRUD
+    case 'get_annotations':
+      return getAnnotations(params, store);
+    case 'set_annotation':
+      return setAnnotation(params, store);
+    case 'delete_annotation':
+      return deleteAnnotation(params, store);
+    case 'get_global_notes':
+      return getGlobalNotes(store);
+    case 'set_global_note':
+      return setGlobalNote(params, store);
+    case 'get_tags':
+      return getTags(params, store);
+    case 'set_tags':
+      return setTags(params, store);
+
     default:
       return { data: JSON.stringify({ error: `Unknown host method: ${method}` }) };
   }
 }
 
-/** Get all states, optionally filtered by domain. */
+/** Get all states, optionally filtered by domain. Enriched with annotations. */
 function getStates(
   hass: HomeAssistant,
   params: Record<string, unknown>,
+  store?: SemanticStore,
 ): HostCallResult {
   const domain = params.domain as string | undefined;
   const states = Object.values(hass.states);
@@ -79,13 +103,24 @@ function getStates(
   // Sort by entity_id for consistent output.
   filtered.sort((a, b) => a.entity_id.localeCompare(b.entity_id));
 
+  // Enrich with annotations if store is available.
+  if (store?.loaded) {
+    const enriched = filtered.map((s) => {
+      const obj = { ...s } as Record<string, unknown>;
+      store.enrichEntity(obj);
+      return obj;
+    });
+    return { data: JSON.stringify(enriched) };
+  }
+
   return { data: JSON.stringify(filtered) };
 }
 
-/** Get a single entity state. Supports attrs_only flag for %attrs command. */
+/** Get a single entity state. Supports attrs_only flag for %attrs command. Enriched with annotations. */
 function getState(
   hass: HomeAssistant,
   params: Record<string, unknown>,
+  store?: SemanticStore,
 ): HostCallResult {
   const entityId = params.entity_id as string;
   const attrsOnly = params.attrs_only as boolean | undefined;
@@ -97,6 +132,13 @@ function getState(
 
   if (attrsOnly) {
     return { data: JSON.stringify({ __attrs_only: true, entity: state }) };
+  }
+
+  // Enrich with annotation if store is available.
+  if (store?.loaded) {
+    const obj = { ...state } as Record<string, unknown>;
+    store.enrichEntity(obj);
+    return { data: JSON.stringify(obj) };
   }
 
   return { data: JSON.stringify(state) };
@@ -887,6 +929,120 @@ async function conversationProcess(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Semantic layer — annotation CRUD
+// ---------------------------------------------------------------------------
+
+/** Get annotations. If entity_id is provided, return that one; otherwise all. */
+function getAnnotations(
+  params: Record<string, unknown>,
+  store?: SemanticStore,
+): HostCallResult {
+  if (!store?.loaded) {
+    return { data: JSON.stringify({ error: 'Semantic store not loaded' }) };
+  }
+  const entityId = params.entity_id as string | undefined;
+  if (entityId) {
+    const ann = store.getAnnotation(entityId);
+    return { data: JSON.stringify(ann ?? null) };
+  }
+  return { data: JSON.stringify(store.getAllAnnotations()) };
+}
+
+/** Set or update an entity annotation. */
+async function setAnnotation(
+  params: Record<string, unknown>,
+  store?: SemanticStore,
+): Promise<HostCallResult> {
+  if (!store?.loaded) {
+    return { data: JSON.stringify({ error: 'Semantic store not loaded' }) };
+  }
+  const entityId = params.entity_id as string;
+  if (!entityId) {
+    return { data: JSON.stringify({ error: 'entity_id is required' }) };
+  }
+  const notes = params.notes as string | undefined;
+  const tags = params.tags as string[] | undefined;
+  const related = params.related as string[] | undefined;
+  const result = await store.setAnnotation(entityId, notes, tags, related);
+  return { data: JSON.stringify(result) };
+}
+
+/** Delete an entity annotation. */
+async function deleteAnnotation(
+  params: Record<string, unknown>,
+  store?: SemanticStore,
+): Promise<HostCallResult> {
+  if (!store?.loaded) {
+    return { data: JSON.stringify({ error: 'Semantic store not loaded' }) };
+  }
+  const entityId = params.entity_id as string;
+  if (!entityId) {
+    return { data: JSON.stringify({ error: 'entity_id is required' }) };
+  }
+  const deleted = await store.deleteAnnotation(entityId);
+  return { data: JSON.stringify({ deleted }) };
+}
+
+/** Get all global notes. */
+function getGlobalNotes(store?: SemanticStore): HostCallResult {
+  if (!store?.loaded) {
+    return { data: JSON.stringify({ error: 'Semantic store not loaded' }) };
+  }
+  return { data: JSON.stringify(store.getGlobalNotes()) };
+}
+
+/** Add a global note. */
+async function setGlobalNote(
+  params: Record<string, unknown>,
+  store?: SemanticStore,
+): Promise<HostCallResult> {
+  if (!store?.loaded) {
+    return { data: JSON.stringify({ error: 'Semantic store not loaded' }) };
+  }
+  const text = params.text as string;
+  if (!text) {
+    return { data: JSON.stringify({ error: 'text is required' }) };
+  }
+  const note = await store.addGlobalNote(text);
+  return { data: JSON.stringify(note) };
+}
+
+/** Get tags — all unique tags, or entities with a specific tag. */
+function getTags(
+  params: Record<string, unknown>,
+  store?: SemanticStore,
+): HostCallResult {
+  if (!store?.loaded) {
+    return { data: JSON.stringify({ error: 'Semantic store not loaded' }) };
+  }
+  const tag = params.tag as string | undefined;
+  if (tag) {
+    return { data: JSON.stringify(store.getEntitiesByTag(tag)) };
+  }
+  return { data: JSON.stringify(store.getAllTags()) };
+}
+
+/** Set tags on an entity annotation. */
+async function setTags(
+  params: Record<string, unknown>,
+  store?: SemanticStore,
+): Promise<HostCallResult> {
+  if (!store?.loaded) {
+    return { data: JSON.stringify({ error: 'Semantic store not loaded' }) };
+  }
+  const entityId = params.entity_id as string;
+  if (!entityId) {
+    return { data: JSON.stringify({ error: 'entity_id is required' }) };
+  }
+  const tags = params.tags as string[];
+  if (!tags || !Array.isArray(tags)) {
+    return { data: JSON.stringify({ error: 'tags array is required' }) };
+  }
+  const result = await store.setTags(entityId, tags);
+  return { data: JSON.stringify(result) };
+}
+
 /** Find the best conversation agent entity. Prefers Claude/Anthropic. */
 function findConversationAgent(hass: HomeAssistant): string | null {
   const entities = Object.keys(hass.states).filter((id) =>
@@ -912,4 +1068,19 @@ function findConversationAgent(hass: HomeAssistant): string | null {
  */
 export function isHostCall(spec: RenderSpec): spec is Extract<RenderSpec, { type: 'host_call' }> {
   return spec.type === 'host_call';
+}
+
+/** Host methods that write to the semantic annotation store. */
+export const ANNOTATION_WRITE_METHODS = new Set([
+  'set_annotation',
+  'delete_annotation',
+  'set_global_note',
+  'set_tags',
+]);
+
+/**
+ * Check if a host call method is an annotation write (requires confirmation).
+ */
+export function isAnnotationWrite(method: string): boolean {
+  return ANNOTATION_WRITE_METHODS.has(method);
 }

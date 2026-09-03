@@ -35,7 +35,7 @@ npm run build:ts      # TypeScript → Rollup bundle
 # All tests
 npm run test:all
 
-# Rust tests only (144 tests)
+# Rust tests only (170 tests)
 npm run test:rust
 
 # TypeScript tests only (19 tests)
@@ -79,6 +79,7 @@ Signal Deck has **strict architectural boundaries**. Before writing code, unders
 | New magic command (`%something`) | **Rust** — `crates/shell-engine/src/magic.rs` |
 | New render spec type (card, chart, etc.) | **Rust** generates it, **TypeScript** renders it |
 | HA WebSocket calls | **TypeScript** only — Rust never talks to HA directly |
+| Semantic layer (annotations, notes, tags) | **Rust** maps Python calls → host calls, **TypeScript** persists via `frontend/user_data` (`src/host/semantic-store.ts`) |
 | UI components | **TypeScript** — Lit Element components |
 | REPL parsing / history / state | **Rust** — never in TypeScript |
 

@@ -13,6 +13,7 @@ import { Marked } from 'marked';
 import { AnalystSession, type AnalystEvent } from './analyst-session.js';
 import type { ShellEngine } from '../engine/wasm-bridge.js';
 import type { HomeAssistant, RenderSpec } from '../types/index.js';
+import type { SemanticStore } from '../host/semantic-store.js';
 import { highlightPython, highlightStyles } from '../utils/highlight.js';
 
 // ---------------------------------------------------------------------------
@@ -101,9 +102,17 @@ export class AnalystPanel extends LitElement {
   @property({ attribute: false })
   agentId?: string;
 
+  /** Semantic store for annotation enrichment + context injection. */
+  @property({ attribute: false })
+  store?: SemanticStore;
+
   /** Callback to request user confirmation for service calls. */
   @property({ attribute: false })
   confirmServiceCall?: (params: Record<string, unknown>) => Promise<boolean>;
+
+  /** Callback to request user confirmation for annotation writes. */
+  @property({ attribute: false })
+  confirmAnnotationWrite?: (method: string, params: Record<string, unknown>) => Promise<boolean>;
 
   @state()
   private _messages: ChatMessage[] = [];
@@ -155,12 +164,16 @@ export class AnalystPanel extends LitElement {
       this._session = new AnalystSession(this.hass, this.engine, {
         agentId: this.agentId,
         confirmServiceCall: this.confirmServiceCall,
+        confirmAnnotationWrite: this.confirmAnnotationWrite,
       });
     }
     // Keep hass reference up-to-date (it changes on reconnect).
     this._session.hassRef = this.hass;
-    // Keep confirmation callback up-to-date.
+    // Keep confirmation callbacks up-to-date.
     this._session.confirmCallback = this.confirmServiceCall;
+    this._session.confirmAnnotationCallback = this.confirmAnnotationWrite;
+    // Keep semantic store up-to-date.
+    this._session.store = this.store;
     return this._session;
   }
 

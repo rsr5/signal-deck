@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Semantic Layer — Persistent Annotations** — `annotate()`, `annotations()`, `note()`, `notes()`, `tags()`, `del_annotation()` for saving notes, tags, and observations on entities and globally. Stored in HA's `frontend/user_data` — no external database needed.
+- **Confirmation gate for annotation writes** — Annotation writes display a ✎ confirmation card (service calls show ⚠). Both the REPL and AI analyst honour the gate.
+- **AI context injection** — All stored annotations and global notes are automatically injected into the AI analyst's system prompt so it can reference your observations.
+- **`notes()` read function** — Read back all global notes (complements the existing `note()` write function).
+
 ## [0.1.0-alpha.1] — 2025-06-15
 
 ### Added

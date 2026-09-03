@@ -17,16 +17,8 @@ function copyWasm() {
     name: 'copy-wasm',
     buildStart() {
       mkdirSync('dist', { recursive: true });
-      // Sync from wasm-pack output to root pkg/ first.
-      const wasmSrc = 'crates/shell-engine/pkg/signal_deck_engine_bg.wasm';
-      const jsSrc = 'crates/shell-engine/pkg/signal_deck_engine.js';
-      const dtsSrc = 'crates/shell-engine/pkg/signal_deck_engine.d.ts';
-      const bgDtsSrc = 'crates/shell-engine/pkg/signal_deck_engine_bg.wasm.d.ts';
-      try { copyFileSync(wasmSrc, 'pkg/signal_deck_engine_bg.wasm'); } catch (_) {}
-      try { copyFileSync(jsSrc, 'pkg/signal_deck_engine.js'); } catch (_) {}
-      try { copyFileSync(dtsSrc, 'pkg/signal_deck_engine.d.ts'); } catch (_) {}
-      try { copyFileSync(bgDtsSrc, 'pkg/signal_deck_engine_bg.wasm.d.ts'); } catch (_) {}
-      // Copy WASM to dist for runtime.
+          // wasm-pack outputs to root pkg/ (--out-dir ../../pkg from crate dir).
+      // Just copy the WASM binary to dist/ for runtime loading.
       copyFileSync(
         'pkg/signal_deck_engine_bg.wasm',
         'dist/signal_deck_engine_bg.wasm',

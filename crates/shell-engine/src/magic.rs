@@ -175,6 +175,18 @@ Python API — Charts (ECharts):
   Series data:  plot_series([(x,y),...]) or {"A": [(x,y),...], ...}
   Time axis auto-detected from epoch-ms x values.
 
+Python API — Annotations (semantic layer):
+  annotate(id, note)         Annotate an entity with a note    (confirmation required)
+  annotate(id, note, [tags]) Annotate with note + tags         (confirmation required)
+  annotations()              List all annotations
+  annotations(id)            Get annotation for one entity
+  note("text")               Add a global note                 (confirmation required)
+  notes()                    Read all global notes
+  tags()                     List all unique tags
+  tags("kitchen")            Find entities with a tag
+  tags(id, ["a","b"])        Set tags on an entity             (confirmation required)
+  del_annotation(id)         Delete an entity annotation       (confirmation required)
+
 Card Config:
   mode: embedded       Normal inline card (default)
   mode: overlay        Tiny launcher button + overlay console

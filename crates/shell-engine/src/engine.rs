@@ -3072,4 +3072,69 @@ mod tests {
         assert!(json.contains(r#""type":"table""#), "Expected table: {json}");
         assert!(json.contains("2 entities"), "Expected entity count: {json}");
     }
+
+    #[test]
+    fn test_annotations_via_eval_produces_host_call() {
+        let mut engine = ShellEngine::new();
+        let result = engine.eval("annotations()");
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(json.contains(r#""type":"host_call""#), "Expected host_call in: {json}");
+        assert!(json.contains(r#""method":"get_annotations""#), "Expected get_annotations method in: {json}");
+    }
+
+    #[test]
+    fn test_tags_via_eval_produces_host_call() {
+        let mut engine = ShellEngine::new();
+        // tags(entity_id) with a dot → get_annotations for that entity
+        let result = engine.eval("tags('sensor.temp')");
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(json.contains(r#""type":"host_call""#), "Expected host_call in: {json}");
+        assert!(json.contains(r#""method":"get_annotations""#), "Expected get_annotations method in: {json}");
+    }
+
+    #[test]
+    fn test_tags_set_via_eval_produces_host_call() {
+        let mut engine = ShellEngine::new();
+        // tags(entity_id, [list]) → set_tags
+        let result = engine.eval("tags('sensor.temp', ['kitchen'])");
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(json.contains(r#""type":"host_call""#), "Expected host_call in: {json}");
+        assert!(json.contains(r#""method":"set_tags""#), "Expected set_tags method in: {json}");
+    }
+
+    #[test]
+    fn test_annotate_via_eval_produces_host_call() {
+        let mut engine = ShellEngine::new();
+        let result = engine.eval("annotate('sensor.temp', 'Living room sensor')");
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(json.contains(r#""type":"host_call""#), "Expected host_call in: {json}");
+        assert!(json.contains(r#""method":"set_annotation""#), "Expected set_annotation method in: {json}");
+    }
+
+    #[test]
+    fn test_note_via_eval_produces_host_call() {
+        let mut engine = ShellEngine::new();
+        let result = engine.eval("note('my global note')");
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(json.contains(r#""type":"host_call""#), "Expected host_call in: {json}");
+        assert!(json.contains(r#""method":"set_global_note""#), "Expected set_global_note method in: {json}");
+    }
+
+    #[test]
+    fn test_notes_via_eval_produces_host_call() {
+        let mut engine = ShellEngine::new();
+        let result = engine.eval("notes()");
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(json.contains(r#""type":"host_call""#), "Expected host_call in: {json}");
+        assert!(json.contains(r#""method":"get_global_notes""#), "Expected get_global_notes method in: {json}");
+    }
+
+    #[test]
+    fn test_del_annotation_via_eval_produces_host_call() {
+        let mut engine = ShellEngine::new();
+        let result = engine.eval("del_annotation('sensor.temp')");
+        let json = serde_json::to_string(&result).unwrap();
+        assert!(json.contains(r#""type":"host_call""#), "Expected host_call in: {json}");
+        assert!(json.contains(r#""method":"delete_annotation""#), "Expected delete_annotation method in: {json}");
+    }
 }

@@ -13,3 +13,6 @@ dist/*.map
 # Large media — hosted externally, not in git
 docs/*.gif
 docs/*.mp4
+
+# Internal planning docs and review notes — not published
+notes/

@@ -8,7 +8,8 @@ import { LitElement, html, css, nothing, svg, unsafeCSS, type PropertyValues, ty
 import { customElement, property, state, query } from 'lit/decorators.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { initEngine, ShellEngine } from './engine/wasm-bridge.js';
-import { fulfillHostCall, isHostCall } from './host/host-functions.js';
+import { fulfillHostCall, isHostCall, isAnnotationWrite } from './host/host-functions.js';
+import { SemanticStore } from './host/semantic-store.js';
 import type { HomeAssistant, SignalDeckConfig, RenderSpec } from './types/index.js';
 import { highlightPython, highlightStyles } from './utils/highlight.js';
 import { renderEntityCard } from './components/entity-renderers.js';
@@ -78,13 +79,23 @@ export class SignalDeck extends LitElement {
   @state()
   private _analystWidth = 340;
 
-  /** Pending service call awaiting user confirmation. */
+  /** Semantic annotation store (persistent per-user). */
+  private _store: SemanticStore | null = null;
+
+  /** Pending action awaiting user confirmation (service call or annotation write). */
   @state()
-  private _pendingServiceCall: {
+  private _pendingConfirmation: {
+    kind: 'service';
     callId: string;
     domain: string;
     service: string;
     serviceData: Record<string, unknown>;
+    resolve: (confirmed: boolean) => void;
+  } | {
+    kind: 'annotation';
+    callId: string;
+    method: string;
+    params: Record<string, unknown>;
     resolve: (confirmed: boolean) => void;
   } | null = null;
 
@@ -166,6 +177,17 @@ export class SignalDeck extends LitElement {
     if (changed.has('_outputs')) {
       this._scrollToBottom();
     }
+    // Initialise semantic store when hass first becomes available.
+    if (changed.has('hass') && this.hass && !this._store) {
+      this._store = new SemanticStore(this.hass);
+      this._store.load().catch(() => {
+        /* first time — no data yet */
+      });
+    }
+    // Keep store's hass reference up to date.
+    if (changed.has('hass') && this.hass && this._store) {
+      this._store.hassRef = this.hass;
+    }
   }
 
   // --- Input handling ---
@@ -214,7 +236,18 @@ export class SignalDeck extends LitElement {
           continue;
         }
       }
-      const result = await fulfillHostCall(this.hass, spec.method, spec.params);
+      // Gate annotation writes behind user confirmation.
+      if (isAnnotationWrite(spec.method)) {
+        const confirmed = await this._requestAnnotationConfirmation(spec.call_id, spec.method, spec.params);
+        if (!confirmed) {
+          spec = this._engine.fulfillHostCall(
+            spec.call_id,
+            JSON.stringify({ error: 'Annotation write cancelled by user' }),
+          );
+          continue;
+        }
+      }
+      const result = await fulfillHostCall(this.hass, spec.method, spec.params, this._store ?? undefined);
       spec = this._engine.fulfillHostCall(spec.call_id, result.data);
     }
 
@@ -223,16 +256,17 @@ export class SignalDeck extends LitElement {
   }
 
   // -----------------------------------------------------------------------
-  // Service call confirmation gate
+  // Confirmation gate (service calls + annotation writes)
   // -----------------------------------------------------------------------
 
-  /** Show confirmation UI and return a Promise that resolves when the user decides. */
+  /** Show service-call confirmation UI and return a Promise that resolves when the user decides. */
   private _requestServiceConfirmation(
     callId: string,
     params: Record<string, unknown>,
   ): Promise<boolean> {
     return new Promise((resolve) => {
-      this._pendingServiceCall = {
+      this._pendingConfirmation = {
+        kind: 'service',
         callId,
         domain: (params.domain as string) ?? '',
         service: (params.service as string) ?? '',
@@ -242,30 +276,58 @@ export class SignalDeck extends LitElement {
     });
   }
 
-  /** User confirmed the pending service call. */
-  private _confirmServiceCall(): void {
-    if (this._pendingServiceCall) {
-      this._pendingServiceCall.resolve(true);
-      this._pendingServiceCall = null;
+  /** Show annotation-write confirmation UI and return a Promise that resolves when the user decides. */
+  private _requestAnnotationConfirmation(
+    callId: string,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<boolean> {
+    return new Promise((resolve) => {
+      this._pendingConfirmation = {
+        kind: 'annotation',
+        callId,
+        method,
+        params,
+        resolve,
+      };
+    });
+  }
+
+  /** User confirmed the pending action. */
+  private _confirmPending(): void {
+    if (this._pendingConfirmation) {
+      this._pendingConfirmation.resolve(true);
+      this._pendingConfirmation = null;
     }
   }
 
-  /** User denied the pending service call. */
-  private _denyServiceCall(): void {
-    if (this._pendingServiceCall) {
-      this._pendingServiceCall.resolve(false);
-      this._pendingServiceCall = null;
+  /** User denied the pending action. */
+  private _denyPending(): void {
+    if (this._pendingConfirmation) {
+      this._pendingConfirmation.resolve(false);
+      this._pendingConfirmation = null;
     }
   }
 
   /**
-   * Confirmation callback exposed for AnalystSession.
+   * Confirmation callback exposed for AnalystSession (service calls).
    * Returns a promise that resolves to true (confirmed) or false (denied).
    */
   public requestServiceConfirmation(
     params: Record<string, unknown>,
   ): Promise<boolean> {
     return this._requestServiceConfirmation('analyst', params);
+  }
+
+  /**
+   * Confirmation callback exposed for AnalystSession (annotation writes).
+   * Returns a promise that resolves to true (confirmed) or false (denied).
+   */
+  public requestAnnotationConfirmation(
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<boolean> {
+    return this._requestAnnotationConfirmation('analyst', method, params);
   }
 
   private _navigateHistory(direction: number): void {
@@ -2271,7 +2333,7 @@ export class SignalDeck extends LitElement {
         <div class="shell-pane">
           <div id="output-container">
             ${this._outputs.map((entry) => this._renderEntry(entry))}
-            ${this._pendingServiceCall ? this._renderServiceConfirm() : nothing}
+            ${this._pendingConfirmation ? this._renderConfirmation() : nothing}
           </div>
 
           <div class="input-row">
@@ -2300,7 +2362,9 @@ export class SignalDeck extends LitElement {
                   .engine=${this._engine}
                   .shellCallback=${this._shellCallback}
                   .agentId=${this._config.agent_id}
+                  .store=${this._store ?? undefined}
                   .confirmServiceCall=${this.requestServiceConfirmation.bind(this)}
+                  .confirmAnnotationWrite=${this.requestAnnotationConfirmation.bind(this)}
                 ></analyst-panel>
               </div>
             `
@@ -2340,19 +2404,62 @@ export class SignalDeck extends LitElement {
     `;
   }
 
-  /** Render the service call confirmation card. */
-  private _renderServiceConfirm(): TemplateResult {
-    const p = this._pendingServiceCall!;
-    const dataEntries = Object.entries(p.serviceData);
+  /** Render the confirmation card for both service calls and annotation writes. */
+  private _renderConfirmation(): TemplateResult {
+    const p = this._pendingConfirmation!;
 
+    if (p.kind === 'service') {
+      const dataEntries = Object.entries(p.serviceData);
+      return html`
+        <div class="service-confirm">
+          <div class="service-confirm-header">
+            <span class="service-confirm-icon">⚠</span>
+            <span>Confirm service call</span>
+          </div>
+          <div class="service-confirm-detail">
+            <code>${p.domain}.${p.service}</code>
+          </div>
+          ${dataEntries.length > 0
+            ? html`
+                <div class="service-confirm-data">
+                  ${dataEntries.map(
+                    ([k, v]) => html`<div class="service-confirm-kv">
+                      <span class="service-confirm-key">${k}:</span>
+                      <span class="service-confirm-val">${typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+                    </div>`,
+                  )}
+                </div>
+              `
+            : nothing}
+          <div class="service-confirm-actions">
+            <button class="service-confirm-btn confirm" @click=${this._confirmPending}>
+              ✓ Confirm
+            </button>
+            <button class="service-confirm-btn deny" @click=${this._denyPending}>
+              ✗ Deny
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // kind === 'annotation'
+    const labels: Record<string, string> = {
+      set_annotation: 'Save annotation',
+      delete_annotation: 'Delete annotation',
+      set_global_note: 'Save global note',
+      set_tags: 'Update tags',
+    };
+    const label = labels[p.method] ?? p.method;
+    const dataEntries = Object.entries(p.params);
     return html`
       <div class="service-confirm">
         <div class="service-confirm-header">
-          <span class="service-confirm-icon">⚠</span>
-          <span>Confirm service call</span>
+          <span class="service-confirm-icon">✎</span>
+          <span>Confirm annotation write</span>
         </div>
         <div class="service-confirm-detail">
-          <code>${p.domain}.${p.service}</code>
+          <code>${label}</code>
         </div>
         ${dataEntries.length > 0
           ? html`
@@ -2367,10 +2474,10 @@ export class SignalDeck extends LitElement {
             `
           : nothing}
         <div class="service-confirm-actions">
-          <button class="service-confirm-btn confirm" @click=${this._confirmServiceCall}>
+          <button class="service-confirm-btn confirm" @click=${this._confirmPending}>
             ✓ Confirm
           </button>
-          <button class="service-confirm-btn deny" @click=${this._denyServiceCall}>
+          <button class="service-confirm-btn deny" @click=${this._denyPending}>
             ✗ Deny
           </button>
         </div>

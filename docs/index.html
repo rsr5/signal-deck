@@ -277,6 +277,7 @@
       <a href="#api-rooms">Rooms &amp; Services</a>
       <a href="#api-utilities">Utilities</a>
       <a href="#api-charts">Charts</a>
+      <a href="#api-annotations">Annotations</a>
 
       <h4>AI Analyst</h4>
       <a href="#ai-analyst">Overview</a>
@@ -372,6 +373,11 @@
             <h4>Rust Shell Engine</h4>
             <p>Command parsing, data transforms, and render-spec generation in Rust compiled to WASM. Fast and tiny.</p>
           </div>
+          <div class="feature-card">
+            <div class="icon">&#x1F3F7;&#xFE0F;</div>
+            <h4>Semantic Layer</h4>
+            <p>Persistent annotations, notes, and tags on entities. Build institutional knowledge the AI analyst can reference.</p>
+          </div>
         </div>
         <!-- FEATURE SCREENSHOTS -->
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 24px;">
@@ -390,6 +396,14 @@
           <div class="screenshot">
             <img src="images/overlay-console.png" alt="Signal Deck — Overlay console mode" />
             <div class="screenshot-caption">Overlay console</div>
+          </div>
+          <div class="screenshot">
+            <img src="images/create-annotation.png" alt="Signal Deck — Creating a persistent annotation" />
+            <div class="screenshot-caption">Creating annotations</div>
+          </div>
+          <div class="screenshot">
+            <img src="images/consume-annotation.png" alt="Signal Deck — AI analyst using stored annotations" />
+            <div class="screenshot-caption">AI analyst using annotations</div>
           </div>
         </div>
       </section>
@@ -507,12 +521,11 @@ history("front_door", "12h")  # matches lock.front_door</code></pre>
         <table>
           <thead><tr><th>Function</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>ls()</code></td><td>List all entities. Optional: <code>ls("sensor")</code> to filter by domain.</td></tr>
-            <tr><td><code>get(entity)</code></td><td>Get full state + attributes for an entity. Supports auto-resolve.</td></tr>
-            <tr><td><code>state(entity)</code></td><td>Get just the state value as a string.</td></tr>
-            <tr><td><code>attrs(entity)</code></td><td>Get just the attributes dict.</td></tr>
-            <tr><td><code>attr(entity, key)</code></td><td>Get a single attribute value.</td></tr>
-            <tr><td><code>show(value)</code></td><td>Explicitly render any value with rich auto-display.</td></tr>
+            <tr><td><code>state(id)</code></td><td>Single entity state as <code>EntityState</code> dataclass (rich display).</td></tr>
+            <tr><td><code>states([domain])</code></td><td>All entities, optionally filtered by domain.</td></tr>
+            <tr><td><code>entities(id)</code></td><td>Entity registry entry (integration, device, platform).</td></tr>
+            <tr><td><code>devices([query])</code></td><td>List or search devices.</td></tr>
+            <tr><td><code>show(value)</code></td><td>Pretty-print any value with rich auto-display.</td></tr>
           </tbody>
         </table>
 
@@ -520,9 +533,12 @@ history("front_door", "12h")  # matches lock.front_door</code></pre>
         <table>
           <thead><tr><th>Function</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>history(entity, period)</code></td><td>Fetch state history. Period: <code>"1h"</code>, <code>"6h"</code>, <code>"1d"</code>, <code>"7d"</code>.</td></tr>
-            <tr><td><code>changed(entity, period)</code></td><td>List state changes with timestamps.</td></tr>
-            <tr><td><code>last_changed(entity)</code></td><td>When the entity last changed state.</td></tr>
+            <tr><td><code>history(id, [hours])</code></td><td>Entity history (default 6h). Auto-renders sparklines or timelines.</td></tr>
+            <tr><td><code>statistics(id, [hours], [period])</code></td><td>Long-term statistics (<code>"5minute"</code>/<code>"hour"</code>/<code>"day"</code>).</td></tr>
+            <tr><td><code>logbook([id], [hours])</code></td><td>Logbook entries &mdash; who/what changed and why.</td></tr>
+            <tr><td><code>traces([automation_id])</code></td><td>Automation/script traces (trigger, steps, errors).</td></tr>
+            <tr><td><code>error_log()</code></td><td>Recent HA error log.</td></tr>
+            <tr><td><code>check_config()</code></td><td>Validate HA YAML configuration.</td></tr>
           </tbody>
         </table>
         <div class="callout info">
@@ -565,9 +581,10 @@ events("calendar.work", "7d")
         <table>
           <thead><tr><th>Function</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>rooms()</code></td><td>List all rooms/areas and their entity counts.</td></tr>
-            <tr><td><code>room(name)</code></td><td>List all entities in a room.</td></tr>
-            <tr><td><code>services(domain)</code></td><td>List available services. <code>services("light")</code></td></tr>
+            <tr><td><code>room(name)</code></td><td>All entities in an area/room.</td></tr>
+            <tr><td><code>rooms()</code></td><td>List all areas/rooms.</td></tr>
+            <tr><td><code>services([domain])</code></td><td>List available services. <code>services("light")</code></td></tr>
+            <tr><td><code>call_service(domain, svc, {})</code></td><td>Call a HA service. <em>Confirmation required.</em></td></tr>
           </tbody>
         </table>
 
@@ -575,11 +592,10 @@ events("calendar.work", "7d")
         <table>
           <thead><tr><th>Function</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>ago(period)</code></td><td>Convert period string to datetime. <code>ago("6h")</code></td></tr>
-            <tr><td><code>now()</code></td><td>Current datetime.</td></tr>
-            <tr><td><code>count(domain)</code></td><td>Count entities in a domain.</td></tr>
-            <tr><td><code>domains()</code></td><td>List all entity domains.</td></tr>
-            <tr><td><code>find(pattern)</code></td><td>Fuzzy search entities by name/ID.</td></tr>
+            <tr><td><code>show(value)</code></td><td>Pretty-print any value.</td></tr>
+            <tr><td><code>now()</code></td><td>Current date/time/timezone.</td></tr>
+            <tr><td><code>ago(spec)</code></td><td>Relative time &mdash; <code>ago("6h")</code>, <code>ago("2d")</code>, <code>ago("1w")</code>.</td></tr>
+            <tr><td><code>template(tpl)</code></td><td>Render a Jinja2 template.</td></tr>
           </tbody>
         </table>
 
@@ -587,15 +603,68 @@ events("calendar.work", "7d")
         <table>
           <thead><tr><th>Function</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>chart(entity, period)</code></td><td>Explicit chart rendering for an entity.</td></tr>
-            <tr><td><code>compare([entities], period)</code></td><td>Multi-entity overlay chart.</td></tr>
+            <tr><td><code>plot_line(labels, values, [title])</code></td><td>Line chart. Multi-series: <code>{"A": [...], "B": [...]}</code>.</td></tr>
+            <tr><td><code>plot_bar(labels, values, [title])</code></td><td>Bar chart for comparing values side by side.</td></tr>
+            <tr><td><code>plot_pie(data, [title])</code></td><td>Pie chart from <code>{"name": value}</code> dict.</td></tr>
+            <tr><td><code>plot_series(points, [title])</code></td><td>XY / time-series chart. Time axes auto-detected from epoch-ms.</td></tr>
           </tbody>
         </table>
-        <pre><code class="language-python"># Compare two sensors on one chart
-compare(["sensor.indoor_temp", "sensor.outdoor_temp"], "24h")
+        <pre><code class="language-python"># Pie chart from a dict
+plot_pie({"Living Room": 3, "Kitchen": 5, "Bedroom": 2}, "Entities by Room")
 
-# Explicit chart for a binary sensor
-chart("binary_sensor.front_door", "12h")</code></pre>
+# Multi-series line chart
+plot_line(["Mon","Tue","Wed"], {"Indoor": [20,21,19], "Outdoor": [5,7,4]}, "Temps")</code></pre>
+
+        <h3 id="api-annotations">Annotations (Semantic Layer)</h3>
+        <p>
+          Persistent notes, tags, and observations that survive between sessions.
+          Stored in HA&rsquo;s <code>frontend/user_data</code> &mdash; no external database needed.
+          Writes require user confirmation (a ✎ badge appears on the confirmation card).
+        </p>
+        <table>
+          <thead><tr><th>Function</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>annotate(id, note)</code></td><td>Save a note on an entity. <em>Confirmation required.</em></td></tr>
+            <tr><td><code>annotate(id, note, [tags])</code></td><td>Save a note + tags. <em>Confirmation required.</em></td></tr>
+            <tr><td><code>annotations()</code></td><td>Read all entity annotations.</td></tr>
+            <tr><td><code>annotations(id)</code></td><td>Read annotation for a single entity.</td></tr>
+            <tr><td><code>note(text)</code></td><td>Save a global observation. <em>Confirmation required.</em></td></tr>
+            <tr><td><code>notes()</code></td><td>Read all global notes.</td></tr>
+            <tr><td><code>tags()</code></td><td>List all tags in use.</td></tr>
+            <tr><td><code>tags(name)</code></td><td>Find entities with a given tag.</td></tr>
+            <tr><td><code>tags(id, [tags])</code></td><td>Set tags on an entity. <em>Confirmation required.</em></td></tr>
+            <tr><td><code>del_annotation(id)</code></td><td>Delete an entity&rsquo;s annotation. <em>Confirmation required.</em></td></tr>
+          </tbody>
+        </table>
+        <pre><code class="language-python"># Annotate an entity with a note and tags
+annotate("sensor.boiler_temp", "Cycles every 40 min", ["heating", "cyclic"])
+
+# Read back all annotations
+annotations()
+
+# Save a global note
+note("Boiler serviced 2026-02-20, new pump fitted")
+
+# Read all global notes
+notes()
+
+# Find everything tagged "heating"
+tags("heating")</code></pre>
+        <div class="callout info">
+          <strong>AI context injection</strong>
+          All stored annotations and notes are automatically injected into the AI analyst&rsquo;s
+          system prompt, so it can reference your observations when answering questions.
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px;">
+          <div class="screenshot">
+            <img src="images/create-annotation.png" alt="Signal Deck — Creating a persistent annotation with confirmation" />
+            <div class="screenshot-caption">Creating an annotation (confirmation required)</div>
+          </div>
+          <div class="screenshot">
+            <img src="images/consume-annotation.png" alt="Signal Deck — AI analyst referencing stored annotations" />
+            <div class="screenshot-caption">AI analyst using stored annotations</div>
+          </div>
+        </div>
       </section>
 
       <!-- AI Analyst -->
@@ -702,7 +771,7 @@ npm run dev
         <pre><code class="language-bash"># Run all tests
 npm run test:all
 
-# Rust tests (144 tests)
+# Rust tests (170 tests)
 npm run test:rust
 
 # TypeScript tests (19 tests)

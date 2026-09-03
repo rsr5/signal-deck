@@ -20,7 +20,8 @@
 
 import type { ShellEngine } from '../engine/wasm-bridge.js';
 import type { HomeAssistant, RenderSpec } from '../types/index.js';
-import { fulfillHostCall, isHostCall } from '../host/host-functions.js';
+import { fulfillHostCall, isHostCall, isAnnotationWrite } from '../host/host-functions.js';
+import type { SemanticStore } from '../host/semantic-store.js';
 import {
   parse,
   getText,
@@ -227,6 +228,16 @@ Charts (interactive ECharts):
   Series data:  plot_series([(x,y),...]) or {"A": [(x,y),...], ...}
   Time axis auto-detected from epoch-ms x values.
 
+Annotations (persistent notes — survive between sessions):
+  annotate("entity_id", "note")       → save a note (user confirms first)
+  annotate("entity_id", "note", ["tag1","tag2"]) → note + tags (user confirms first)
+  annotations("entity_id")            → read annotation for an entity
+  annotations()                       → all annotations
+  note("text")                        → save a global observation (user confirms first)
+  notes()                             → read all global notes
+  tags()                              → list all tags in use
+  tags("kitchen")                     → entities tagged "kitchen"
+
 EntityState fields: .entity_id .state .name .domain .device_class .unit .last_changed .attributes
 
 ─────────────────────────────────────────────────────────────────────
@@ -259,6 +270,9 @@ export interface AnalystConfig {
   /** Callback to request user confirmation for a service call.
    *  Returns true if confirmed, false if denied. */
   confirmServiceCall?: (params: Record<string, unknown>) => Promise<boolean>;
+  /** Callback to request user confirmation for an annotation write.
+   *  Returns true if confirmed, false if denied. */
+  confirmAnnotationWrite?: (method: string, params: Record<string, unknown>) => Promise<boolean>;
 }
 
 /**
@@ -268,9 +282,11 @@ export interface AnalystConfig {
 export class AnalystSession {
   private hass: HomeAssistant;
   private engine: ShellEngine;
+  private _store: SemanticStore | undefined;
   private maxIterations: number;
   private _forcedAgentId: string | undefined;
   private _confirmServiceCall: ((params: Record<string, unknown>) => Promise<boolean>) | undefined;
+  private _confirmAnnotationWrite: ((method: string, params: Record<string, unknown>) => Promise<boolean>) | undefined;
   private messages: Array<{ role: string; content: string }> = [];
   private _cancelled = false;
   private _prevCode = '';
@@ -283,6 +299,7 @@ export class AnalystSession {
     this.maxIterations = config?.maxIterations ?? MAX_ITERATIONS;
     this._forcedAgentId = config?.agentId;
     this._confirmServiceCall = config?.confirmServiceCall;
+    this._confirmAnnotationWrite = config?.confirmAnnotationWrite;
   }
 
   /** Update the hass reference (e.g. when HA reconnects). */
@@ -290,9 +307,19 @@ export class AnalystSession {
     this.hass = hass;
   }
 
+  /** Set the semantic store (for annotation enrichment + context injection). */
+  set store(s: SemanticStore | undefined) {
+    this._store = s;
+  }
+
   /** Update the service-call confirmation callback. */
   set confirmCallback(cb: ((params: Record<string, unknown>) => Promise<boolean>) | undefined) {
     this._confirmServiceCall = cb;
+  }
+
+  /** Update the annotation-write confirmation callback. */
+  set confirmAnnotationCallback(cb: ((method: string, params: Record<string, unknown>) => Promise<boolean>) | undefined) {
+    this._confirmAnnotationWrite = cb;
   }
 
   /** The resolved conversation agent entity ID (e.g. "conversation.claude_conversation"). */
@@ -326,8 +353,16 @@ export class AnalystSession {
     // Subsequent calls: just append the new user message — the full
     // conversation history is preserved so the LLM has context.
     if (!this._initialized) {
+      // Build system prompt, optionally including prior annotation context.
+      let systemContent = SYSTEM_PROMPT;
+      if (this._store?.loaded) {
+        const ctx = this._store.buildContextSummary();
+        if (ctx) {
+          systemContent += `\n\n${ctx}`;
+        }
+      }
       this.messages = [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: systemContent },
         { role: 'user', content: userPrompt },
       ];
       this._initialized = true;
@@ -537,7 +572,27 @@ export class AnalystSession {
           continue;
         }
       }
-      const result = await fulfillHostCall(this.hass, spec.method, spec.params);
+      // Gate annotation writes behind user confirmation.
+      if (isAnnotationWrite(spec.method)) {
+        if (this._confirmAnnotationWrite) {
+          const confirmed = await this._confirmAnnotationWrite(spec.method, spec.params);
+          if (!confirmed) {
+            spec = this.engine.fulfillHostCall(
+              spec.call_id,
+              JSON.stringify({ error: 'Annotation write cancelled by user' }),
+            );
+            continue;
+          }
+        } else {
+          // No confirmation callback — deny by default for safety.
+          spec = this.engine.fulfillHostCall(
+            spec.call_id,
+            JSON.stringify({ error: 'Annotation writes require user confirmation (no callback configured)' }),
+          );
+          continue;
+        }
+      }
+      const result = await fulfillHostCall(this.hass, spec.method, spec.params, this._store);
       spec = this.engine.fulfillHostCall(spec.call_id, result.data);
     }
 

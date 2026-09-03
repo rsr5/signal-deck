@@ -69,6 +69,13 @@ pub const HA_EXTERNAL_FUNCTIONS: &[&str] = &[
     "plot_bar",
     "plot_pie",
     "plot_series",
+    // Semantic layer — annotations
+    "annotate",
+    "annotations",
+    "note",
+    "notes",
+    "tags",
+    "del_annotation",
 ];
 
 // ---------------------------------------------------------------------------
@@ -412,6 +419,98 @@ pub fn map_ext_call_to_host_call(
             };
             Some(("list_traces", params))
         }
+        // Semantic layer — annotations
+        "annotate" => {
+            // annotate(entity_id, notes) or annotate(entity_id, notes, tags)
+            let entity_id = args.first().and_then(|a| {
+                if let MontyObject::String(s) = a { Some(s.as_str()) } else { None }
+            })?;
+            let notes = args.get(1).and_then(|a| {
+                if let MontyObject::String(s) = a { Some(s.as_str()) } else { None }
+            });
+            let tags = args.get(2).and_then(|a| {
+                if let MontyObject::List(items) = a {
+                    let strs: Vec<String> = items.iter().filter_map(|i| {
+                        if let MontyObject::String(s) = i { Some(s.clone()) } else { None }
+                    }).collect();
+                    Some(strs)
+                } else {
+                    None
+                }
+            });
+            let mut params = serde_json::json!({ "entity_id": entity_id });
+            if let Some(n) = notes {
+                params["notes"] = serde_json::json!(n);
+            }
+            if let Some(t) = tags {
+                params["tags"] = serde_json::json!(t);
+            }
+            Some(("set_annotation", params))
+        }
+        "annotations" => {
+            // annotations() → all, annotations(entity_id) → one
+            let entity_id = args.first().and_then(|a| {
+                if let MontyObject::String(s) = a { Some(s.clone()) } else { None }
+            });
+            let params = match entity_id {
+                Some(eid) => serde_json::json!({ "entity_id": eid }),
+                None => serde_json::json!({}),
+            };
+            Some(("get_annotations", params))
+        }
+        "note" => {
+            // note("text") → add a global note
+            let text = args.first().and_then(|a| {
+                if let MontyObject::String(s) = a { Some(s.as_str()) } else { None }
+            })?;
+            Some(("set_global_note", serde_json::json!({ "text": text })))
+        }
+        "notes" => {
+            // notes() → read all global notes
+            Some(("get_global_notes", serde_json::json!({})))
+        }
+        "tags" => {
+            // tags() → all tags, tags(tag_name) → entities with tag,
+            // tags(entity_id, [tags]) → set tags on entity
+            match args.len() {
+                0 => Some(("get_tags", serde_json::json!({}))),
+                1 => {
+                    let arg = args.first().and_then(|a| {
+                        if let MontyObject::String(s) = a { Some(s.clone()) } else { None }
+                    })?;
+                    // If it looks like an entity_id (contains a dot), get annotations for it
+                    // Otherwise treat as a tag name to search by
+                    if arg.contains('.') {
+                        Some(("get_annotations", serde_json::json!({ "entity_id": arg })))
+                    } else {
+                        Some(("get_tags", serde_json::json!({ "tag": arg })))
+                    }
+                }
+                _ => {
+                    // tags(entity_id, [tag_list])
+                    let entity_id = args.first().and_then(|a| {
+                        if let MontyObject::String(s) = a { Some(s.as_str()) } else { None }
+                    })?;
+                    let tag_list = args.get(1).and_then(|a| {
+                        if let MontyObject::List(items) = a {
+                            let strs: Vec<String> = items.iter().filter_map(|i| {
+                                if let MontyObject::String(s) = i { Some(s.clone()) } else { None }
+                            }).collect();
+                            Some(strs)
+                        } else {
+                            None
+                        }
+                    })?;
+                    Some(("set_tags", serde_json::json!({ "entity_id": entity_id, "tags": tag_list })))
+                }
+            }
+        }
+        "del_annotation" => {
+            let entity_id = args.first().and_then(|a| {
+                if let MontyObject::String(s) = a { Some(s.as_str()) } else { None }
+            })?;
+            Some(("delete_annotation", serde_json::json!({ "entity_id": entity_id })))
+        }
         // show, ago, plot_* are handled locally by the engine — not host calls.
         _ => None,
     }
@@ -544,6 +643,18 @@ pub fn json_to_entity_state(value: &serde_json::Value) -> MontyObject {
         .unwrap_or(serde_json::json!({}));
     let attrs_monty = json_to_monty_obj(&attributes);
 
+    // Labels from entity registry (merged by TS host), default to empty list.
+    let labels_monty = match value.get("labels") {
+        Some(serde_json::Value::Array(arr)) => {
+            MontyObject::List(
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(|s| MontyObject::String(s.to_string())))
+                    .collect(),
+            )
+        }
+        _ => MontyObject::List(vec![]),
+    };
+
     MontyObject::Dataclass {
         name: "EntityState".to_string(),
         type_id: 0,
@@ -556,6 +667,7 @@ pub fn json_to_entity_state(value: &serde_json::Value) -> MontyObject {
             "last_updated".into(),
             "is_on".into(),
             "attributes".into(),
+            "labels".into(),
         ],
         attrs: vec![
             (MontyObject::String("entity_id".into()), MontyObject::String(entity_id)),
@@ -566,6 +678,7 @@ pub fn json_to_entity_state(value: &serde_json::Value) -> MontyObject {
             (MontyObject::String("last_updated".into()), MontyObject::String(last_updated)),
             (MontyObject::String("is_on".into()), MontyObject::Bool(is_on)),
             (MontyObject::String("attributes".into()), attrs_monty),
+            (MontyObject::String("labels".into()), labels_monty),
         ].into(),
         frozen: false,
     }
@@ -957,5 +1070,251 @@ mod tests {
         let (method, params) = result.unwrap();
         assert_eq!(method, "get_area_entities");
         assert_eq!(params["area_id"], "kitchen");
+    }
+
+    // -----------------------------------------------------------------------
+    // Semantic layer — annotation mapping tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_map_ext_call_annotate_with_note() {
+        let args = vec![
+            MontyObject::String("sensor.temp".to_string()),
+            MontyObject::String("Living room temperature".to_string()),
+        ];
+        let result = map_ext_call_to_host_call("annotate", &args);
+        assert!(result.is_some());
+        let (method, params) = result.unwrap();
+        assert_eq!(method, "set_annotation");
+        assert_eq!(params["entity_id"], "sensor.temp");
+        assert_eq!(params["notes"], "Living room temperature");
+    }
+
+    #[test]
+    fn test_map_ext_call_annotate_with_tags() {
+        let args = vec![
+            MontyObject::String("sensor.temp".to_string()),
+            MontyObject::String("Living room".to_string()),
+            MontyObject::List(vec![
+                MontyObject::String("climate".to_string()),
+                MontyObject::String("kitchen".to_string()),
+            ]),
+        ];
+        let result = map_ext_call_to_host_call("annotate", &args);
+        assert!(result.is_some());
+        let (method, params) = result.unwrap();
+        assert_eq!(method, "set_annotation");
+        assert_eq!(params["entity_id"], "sensor.temp");
+        assert_eq!(params["notes"], "Living room");
+        assert_eq!(params["tags"], serde_json::json!(["climate", "kitchen"]));
+    }
+
+    #[test]
+    fn test_map_ext_call_annotations_all() {
+        let result = map_ext_call_to_host_call("annotations", &[]);
+        assert!(result.is_some());
+        let (method, _params) = result.unwrap();
+        assert_eq!(method, "get_annotations");
+    }
+
+    #[test]
+    fn test_map_ext_call_annotations_single() {
+        let args = vec![MontyObject::String("sensor.temp".to_string())];
+        let result = map_ext_call_to_host_call("annotations", &args);
+        assert!(result.is_some());
+        let (method, params) = result.unwrap();
+        assert_eq!(method, "get_annotations");
+        assert_eq!(params["entity_id"], "sensor.temp");
+    }
+
+    #[test]
+    fn test_map_ext_call_note() {
+        let args = vec![MontyObject::String("Three floors".to_string())];
+        let result = map_ext_call_to_host_call("note", &args);
+        assert!(result.is_some());
+        let (method, params) = result.unwrap();
+        assert_eq!(method, "set_global_note");
+        assert_eq!(params["text"], "Three floors");
+    }
+
+    #[test]
+    fn test_map_ext_call_tags_all() {
+        let result = map_ext_call_to_host_call("tags", &[]);
+        assert!(result.is_some());
+        let (method, _params) = result.unwrap();
+        assert_eq!(method, "get_tags");
+    }
+
+    #[test]
+    fn test_map_ext_call_tags_by_name() {
+        let args = vec![MontyObject::String("kitchen".to_string())];
+        let result = map_ext_call_to_host_call("tags", &args);
+        assert!(result.is_some());
+        let (method, params) = result.unwrap();
+        assert_eq!(method, "get_tags");
+        assert_eq!(params["tag"], "kitchen");
+    }
+
+    #[test]
+    fn test_map_ext_call_tags_by_entity_id() {
+        // If it contains a dot, treat as entity_id → get its annotations
+        let args = vec![MontyObject::String("sensor.temp".to_string())];
+        let result = map_ext_call_to_host_call("tags", &args);
+        assert!(result.is_some());
+        let (method, params) = result.unwrap();
+        assert_eq!(method, "get_annotations");
+        assert_eq!(params["entity_id"], "sensor.temp");
+    }
+
+    #[test]
+    fn test_map_ext_call_tags_set() {
+        let args = vec![
+            MontyObject::String("sensor.temp".to_string()),
+            MontyObject::List(vec![
+                MontyObject::String("kitchen".to_string()),
+                MontyObject::String("cyclic".to_string()),
+            ]),
+        ];
+        let result = map_ext_call_to_host_call("tags", &args);
+        assert!(result.is_some());
+        let (method, params) = result.unwrap();
+        assert_eq!(method, "set_tags");
+        assert_eq!(params["entity_id"], "sensor.temp");
+        assert_eq!(params["tags"], serde_json::json!(["kitchen", "cyclic"]));
+    }
+
+    #[test]
+    fn test_map_ext_call_del_annotation() {
+        let args = vec![MontyObject::String("sensor.temp".to_string())];
+        let result = map_ext_call_to_host_call("del_annotation", &args);
+        assert!(result.is_some());
+        let (method, params) = result.unwrap();
+        assert_eq!(method, "delete_annotation");
+        assert_eq!(params["entity_id"], "sensor.temp");
+    }
+
+    #[test]
+    fn test_annotate_suspends_repl() {
+        let repl = init_repl("").unwrap();
+        let result = start_snippet(repl, "annotate('sensor.temp', 'Living room')");
+        match result {
+            ReplEvalResult::HostCallNeeded { function_name, args, .. } => {
+                assert_eq!(function_name, "annotate");
+                assert_eq!(args.len(), 2);
+                assert_eq!(args[0], MontyObject::String("sensor.temp".to_string()));
+                assert_eq!(args[1], MontyObject::String("Living room".to_string()));
+            }
+            _ => panic!("Expected HostCallNeeded for annotate()"),
+        }
+    }
+
+    #[test]
+    fn test_annotations_suspends_repl() {
+        let repl = init_repl("").unwrap();
+        let result = start_snippet(repl, "annotations()");
+        match result {
+            ReplEvalResult::HostCallNeeded { function_name, .. } => {
+                assert_eq!(function_name, "annotations");
+            }
+            _ => panic!("Expected HostCallNeeded for annotations()"),
+        }
+    }
+
+    #[test]
+    fn test_note_suspends_repl() {
+        let repl = init_repl("").unwrap();
+        let result = start_snippet(repl, "note('Three floors')");
+        match result {
+            ReplEvalResult::HostCallNeeded { function_name, args, .. } => {
+                assert_eq!(function_name, "note");
+                assert_eq!(args[0], MontyObject::String("Three floors".to_string()));
+            }
+            _ => panic!("Expected HostCallNeeded for note()"),
+        }
+    }
+
+    #[test]
+    fn test_map_ext_call_notes() {
+        let result = map_ext_call_to_host_call("notes", &[]);
+        assert!(result.is_some());
+        let (method, _params) = result.unwrap();
+        assert_eq!(method, "get_global_notes");
+    }
+
+    #[test]
+    fn test_notes_suspends_repl() {
+        let repl = init_repl("").unwrap();
+        let result = start_snippet(repl, "notes()");
+        match result {
+            ReplEvalResult::HostCallNeeded { function_name, .. } => {
+                assert_eq!(function_name, "notes");
+            }
+            _ => panic!("Expected HostCallNeeded for notes()"),
+        }
+    }
+
+    #[test]
+    fn test_feed_snippet_notes_produces_ext_error() {
+        let mut repl = init_repl("").unwrap();
+        let result = feed_snippet(&mut repl, "notes()");
+        match result {
+            Err(msg) => {
+                assert!(
+                    msg.contains("not implemented with standard execution"),
+                    "Expected ext-function error but got: {msg}"
+                );
+            }
+            Ok(_) => panic!("feed_snippet should fail for notes() — it's an external function"),
+        }
+    }
+
+    #[test]
+    fn test_feed_snippet_annotations_produces_ext_error() {
+        // feed() cannot handle external function calls, so it returns an error
+        // containing "not implemented with standard execution".
+        // This test verifies annotation functions trigger the same pattern
+        // as other external functions like states().
+        let mut repl = init_repl("").unwrap();
+        let result = feed_snippet(&mut repl, "annotations()");
+        match result {
+            Err(msg) => {
+                assert!(
+                    msg.contains("not implemented with standard execution"),
+                    "Expected ext-function error but got: {msg}"
+                );
+            }
+            Ok(_) => panic!("feed_snippet should fail for annotations() — it's an external function"),
+        }
+    }
+
+    #[test]
+    fn test_feed_snippet_tags_produces_ext_error() {
+        let mut repl = init_repl("").unwrap();
+        let result = feed_snippet(&mut repl, "tags('sensor.temp', ['tag1'])");
+        match result {
+            Err(msg) => {
+                assert!(
+                    msg.contains("not implemented with standard execution"),
+                    "Expected ext-function error but got: {msg}"
+                );
+            }
+            Ok(_) => panic!("feed_snippet should fail for tags() — it's an external function"),
+        }
+    }
+
+    #[test]
+    fn test_feed_snippet_states_produces_ext_error() {
+        // Baseline: verify states() also triggers the same error via feed().
+        let mut repl = init_repl("").unwrap();
+        let result = feed_snippet(&mut repl, "states()");
+        match result {
+            Err(msg) => {
+                assert!(
+                    msg.contains("not implemented with standard execution"),
+                    "Expected ext-function error but got: {msg}"
+                );
+            }
+            Ok(_) => panic!("feed_snippet should fail for states() — it's an external function"),
+        }
     }
 }

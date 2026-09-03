@@ -55,19 +55,17 @@ Read-only state access. Service calls require explicit confirmation. No filesyst
 **🖥️ Overlay Mode**
 A Quake-style drop-down console that stays hidden until you need it. Toggle with backtick.
 
+**🏷️ Semantic Layer**
+Persistent annotations, notes, and tags on entities that survive between sessions. Build institutional knowledge the AI analyst can reference.
+
 </td>
 </tr>
 </table>
 
-<!-- 🖼️ FEATURE SCREENSHOTS — add screenshots showing key features -->
-<!-- Suggestion: 2-3 screenshots in a row showing REPL, AI analyst, and charts -->
-<!--
 <p align="center">
-  <img src="docs/images/repl.png" width="30%" alt="REPL" />
-  <img src="docs/images/analyst.png" width="30%" alt="AI Analyst" />
-  <img src="docs/images/charts.png" width="30%" alt="Charts" />
+  <img src="https://rsr5.github.io/signal-deck/images/create-annotation.png" width="45%" alt="Creating annotations in Signal Deck" />
+  <img src="https://rsr5.github.io/signal-deck/images/consume-annotation.png" width="45%" alt="AI analyst using annotations" />
 </p>
--->
 
 ## Installation
 
@@ -199,8 +197,46 @@ All functions are top-level — no imports needed.
 Multi-series: pass `{"Series A": [...], "Series B": [...]}` as values.
 Time axes auto-detected from epoch-ms x values.
 
-<!-- 🖼️ CHARTS SCREENSHOT — replace with screenshot showing a chart rendered in Signal Deck -->
-<!-- <img src="docs/images/charts-example.png" alt="Charts" width="700" /> -->
+### Annotations (Semantic Layer)
+
+Persistent notes, tags, and observations that survive between sessions. Stored in HA's `frontend/user_data` — no external database needed. Annotation writes require user confirmation.
+
+| Function | Description |
+|----------|-------------|
+| `annotate(id, note)` | Save a note on an entity (confirmation required) |
+| `annotate(id, note, [tags])` | Save a note + tags (confirmation required) |
+| `annotations()` | Read all entity annotations |
+| `annotations(id)` | Read annotation for one entity |
+| `note(text)` | Save a global observation (confirmation required) |
+| `notes()` | Read all global notes |
+| `tags()` | List all tags in use |
+| `tags(name)` | Find entities with a tag |
+| `tags(id, [tags])` | Set tags on an entity (confirmation required) |
+| `del_annotation(id)` | Delete an entity's annotation (confirmation required) |
+
+```python
+# Annotate an entity
+annotate("sensor.boiler_temp", "Cycles every 40 min", ["heating", "cyclic"])
+
+# Read back all annotations
+annotations()
+
+# Save a global note
+note("Boiler serviced 2026-02-20, new pump fitted")
+
+# Read all global notes
+notes()
+
+# Find everything tagged "heating"
+tags("heating")
+```
+
+The AI analyst automatically receives all stored annotations as context, so it can reference your observations when answering questions.
+
+<p align="center">
+  <img src="https://rsr5.github.io/signal-deck/images/create-annotation.png" width="45%" alt="Creating an annotation with confirmation" />
+  <img src="https://rsr5.github.io/signal-deck/images/consume-annotation.png" width="45%" alt="AI analyst using stored annotations" />
+</p>
 
 ### Magic Commands
 
@@ -300,7 +336,7 @@ Point HA to `http://YOUR_DEV_IP:5050/signal-deck.js` as a resource.
 ### Tests
 
 ```bash
-cargo test            # Rust tests (144 tests)
+cargo test            # Rust tests (170 tests)
 npx vitest run        # TypeScript tests (19 tests)
 npm run test:all      # Both
 ```
@@ -320,7 +356,7 @@ signal-deck/
 │   ├── assistant/           # AI analyst agent loop
 │   ├── components/          # Entity card renderers
 │   ├── engine/              # WASM bridge
-│   ├── host/                # HA WebSocket host functions
+│   ├── host/                # HA WebSocket host functions + semantic store
 │   └── types/               # TypeScript types
 ├── docs/                    # Documentation site
 ├── dist/                    # Built card bundle
